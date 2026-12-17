@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); semant
 While the version is 0.x, minor versions may contain breaking changes.
 
 ## [Unreleased]
+
+## [2.1.0] - 2026-12-17
 ### Added
 - **Diapers** tab with the diapers of each day (they used to be listed in the Feedings tab).
 - Choose what to track for each baby (feedings, breast milk, diapers, growth) when adding the baby, in **Configure**, in the
