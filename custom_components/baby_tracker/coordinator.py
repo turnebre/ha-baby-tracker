@@ -198,7 +198,7 @@ class BabyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for a, b in zip(recent, recent[1:])
             if 0.5 <= (b - a).total_seconds() / 3600 <= 8
         ]
-        interval_h = round(median(intervals), 2) if len(intervals) >= 3 else None
+        interval_h = round(median(intervals), 2) if intervals else None
 
         last = self.db.last_feeding()
         last_ended_at = _parse(last["ended_at"]) if last else None

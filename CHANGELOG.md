@@ -3,6 +3,13 @@
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); semantic versioning (MAJOR.MINOR.PATCH).
 While the version is 0.x, minor versions may contain breaking changes.
 
+## [Unreleased]
+### Added
+- Today tab: new **Feeds every** tile with the typical time between feedings (median over the last 48 h, from 2 feedings on) and feedings/day (7 d).
+### Removed
+- Today tab: the diaper quick-log card and the "Diapers today" tile, and the diaper count in the daily summary. Diapers can
+  still be logged and edited from the Feedings tab.
+
 ## [2.0.0] - 2026-11-23 - English-only fork
 ### Changed
 - The whole codebase is now English: identifiers, comments, SQLite tables and columns, stored values, services (actions),
