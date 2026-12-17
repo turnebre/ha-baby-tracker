@@ -649,6 +649,14 @@ class BabyDB:
             ).fetchall()
         return [dict(f) for f in rows]
 
+    def feeding_counts_by_user(self, since_utc: str | None = None) -> dict[str | None, int]:
+        since, args = (" AND ended_at >= ?", (since_utc,)) if since_utc else ("", ())
+        with self._con() as con:
+            rows = con.execute(
+                f"SELECT logged_by, COUNT(*) FROM feedings WHERE deleted = 0{since} GROUP BY logged_by", args
+            ).fetchall()
+        return {r[0]: r[1] for r in rows}
+
     def feedings_range(self, since_utc: str, until_utc: str, deleted: bool = False) -> list[dict[str, Any]]:
         filter = "" if deleted else "deleted = 0 AND "
         with self._con() as con:

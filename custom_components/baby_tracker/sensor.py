@@ -18,9 +18,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
-from .const import DOMAIN, ML_PER_OZ
+from .const import DOMAIN, ML_PER_OZ, UNKNOWN_USER
 from .coordinator import BabyCoordinator
 from .entity import device_info
 
@@ -55,6 +55,10 @@ SENSORS: tuple[BabySensorDescription, ...] = (
         key="last_feeding_oz", translation_key="last_feeding_oz", icon="mdi:cup-water",
         native_unit_of_measurement="oz", suggested_display_precision=2,
         value=lambda d: _last(d, "oz_taken"),
+    ),
+    BabySensorDescription(
+        key="last_feeding_by", translation_key="last_feeding_by", icon="mdi:account-heart",
+        value=lambda d: (d["last"]["logged_by"] or UNKNOWN_USER) if d["last"] else None,
     ),
     BabySensorDescription(
         key="next_feeding", translation_key="next_feeding", icon="mdi:clock-outline",
@@ -298,6 +302,47 @@ async def async_setup_entry(
         if desc.key in GROWTH_DISPLAY_UNITS["imperial"] else BabySensor(coordinator, entry, desc)
         for desc in SENSORS
     )
+
+    # Per-user sensors: created for whoever has logged a feeding, including users who first do so later
+    known: set[str] = set()
+
+    @callback
+    def _add_new_users() -> None:
+        new = []
+        for user in coordinator.data["feedings_by_user"]:
+            if user == UNKNOWN_USER or (slug := slugify(user)) in known:
+                continue
+            known.add(slug)
+            new += [BabyUserFeedingsSensor(coordinator, entry, user, window) for window in USER_WINDOWS]
+        if new:
+            async_add_entities(new)
+
+    _add_new_users()
+    entry.async_on_unload(coordinator.async_add_listener(_add_new_users))
+
+
+USER_WINDOWS = ("today", "7d", "all")
+
+
+class BabyUserFeedingsSensor(CoordinatorEntity[BabyCoordinator], SensorEntity):
+    """How many feedings one Home Assistant user has logged in a window."""
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:account-clock"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: BabyCoordinator, entry: ConfigEntry, user: str, window: str) -> None:
+        super().__init__(coordinator)
+        self._user = user
+        self._window = window
+        self._attr_translation_key = f"feedings_by_user_{window}"
+        self._attr_translation_placeholders = {"user": user}
+        self._attr_unique_id = f"{entry.entry_id}_feedings_{window}_{slugify(user)}"
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.data["feedings_by_user"].get(self._user, {}).get(self._window, 0)
 
 
 # Sensors that carry baby_id / name / unit (the ones the blueprints use)

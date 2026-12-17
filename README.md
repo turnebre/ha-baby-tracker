@@ -28,7 +28,7 @@ Everything is stored **locally** in your Home Assistant (SQLite). No cloud, no a
   pediatrician's goal and the weight-based reference, which follows the latest weight). Shows how much per feeding is
   left to reach each one, the expected amount at the next feedings, and which goals were met on each of the last 7 days.
 - **Charts** by day, week or month: amount per day (formula vs breast milk), feedings, amount per feeding, bottles,
-  % finished, wasted formula, pumped milk, diapers, and *when* the baby eats / needs a change.
+  % finished, wasted formula, pumped milk, diapers, *who* gave the feedings, and *when* the baby eats / needs a change.
 - **Pediatrician's plan** — a daily goal in oz, the daytime feeding interval and a bedtime/wake-up window. Nothing is expected overnight; the per-feeding amounts, the "expected by now" curve and the reminder follow it.
 - **Growth** — weight, length and head circumference history, in lb/in or kg/cm (your choice).
 - **Several babies** (twins!) — one entry per baby, a selector in the panel.
@@ -60,10 +60,10 @@ A **Baby Tracker** entry appears in the sidebar (and in the companion app):
 | Tab | What you do there |
 |---|---|
 | **Today** | Last/next feeding, current bottle (*How much did baby drink?*), new bottle, diaper buttons, KPIs |
-| **Feedings** | Day view grouped by bottle; edit, delete, move feedings; diapers of the day |
+| **Feedings** | Day view grouped by bottle, showing who logged each feeding; edit, delete, move feedings; diapers of the day |
 | **Breast milk** | Stash with expiry, save milk, log pumping sessions |
 | **Growth** | Weight / length / head circumference and their charts |
-| **Charts** | Day / week / month charts |
+| **Charts** | Day / week / month charts, including feedings by Home Assistant user |
 | **Settings** | Bottle size, pediatrician's plan, milk limits, hints from the last 7 days |
 
 | Feedings | Breast milk |
@@ -118,6 +118,9 @@ Per baby: last / next feeding, amount today, feedings today, last 24 h, 7-day av
 rate per hour, current bottle remaining / use-by, amount per feeding, feedings per day, bottles today, % finished,
 wasted formula, breast milk / formula today, pumped today / average, stash and next expiry, last diaper / pee / poop,
 diapers today / per day, time between diapers, weight, length and age. Plus `number` entities for the settings.
+
+Who fed: **last feeding by**, and for each Home Assistant user who has logged a feeding, their feedings today, over 7 days and
+all time. Feedings logged without a user (automations, voice, older records) show as `Unknown`.
 
 ## Data & backups
 

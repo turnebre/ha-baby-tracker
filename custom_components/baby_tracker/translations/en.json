@@ -147,6 +147,18 @@
       "next_feeding": {
         "name": "Next feeding"
       },
+      "last_feeding_by": {
+        "name": "Last feeding by"
+      },
+      "feedings_by_user_today": {
+        "name": "Feedings today · {user}"
+      },
+      "feedings_by_user_7d": {
+        "name": "Feedings 7 days · {user}"
+      },
+      "feedings_by_user_all": {
+        "name": "Feedings all time · {user}"
+      },
       "oz_today": {
         "name": "Today"
       },

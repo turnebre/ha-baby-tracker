@@ -699,7 +699,7 @@ class BabyPanel extends HTMLElement {
                 <span class="oz">${amount(tm.oz_taken, 2)}</span>
                 <span class="goal-t">${TYPES[tm.type] || tm.type}${tm.note ? ` · ${esc(tm.note)}` : ""}</span>
                 <span class="badge ${tm.confidence}">${CONFIDENCES[tm.confidence] || tm.confidence}</span>
-                <span class="source">${SOURCES[tm.source] || esc(tm.source || "")}</span>
+                <span class="source">${SOURCES[tm.source] || esc(tm.source || "")}${tm.logged_by ? ` · ${esc(tm.logged_by)}` : ""}</span>
               </li>`).join("")}</ul>
           </div>`).join("") : `<p class="empty">${t("No feedings this day.")}</p>`}
         <button class="secondary" id="add">${t("+ Add feeding to this day")}</button>
@@ -1232,6 +1232,7 @@ class BabyPanel extends HTMLElement {
       <section class="card"><h2 id="t-oz"></h2><div id="g-oz"></div>
         <div class="legend"><span class="c1"></span>${TYPES.formula} <span class="c4"></span>${TYPES.breast_milk} <span class="c3"></span>${t("Goal")}</div></section>
       <section class="card"><h2 id="t-feedings"></h2><div id="g-feedings"></div></section>
+      <section class="card"><h2 id="t-users"></h2><div id="g-users"></div><div class="legend" id="l-users"></div></section>
       <section class="card"><h2>${t("Average per feeding")}</h2><div id="g-ozFeeding"></div></section>
       <section class="card"><h2 id="t-bottle"></h2><div id="g-bottle"></div></section>
       <section class="card"><h2>${t("Bottles finished (%)")}</h2><div id="g-term"></div></section>
@@ -1331,6 +1332,27 @@ class BabyPanel extends HTMLElement {
     r.getElementById("t-feedings").textContent = `${t("Feedings")} ${suf}`;
     r.getElementById("g-feedings").innerHTML = bars({ labels, unit: t("feedings"), goal: feedingsGoal,
       series: [series("feedings", t("feedings"), "var(--accent-color, #ff9800)")] });
+    // Feedings per user: raw counts (not averaged), one stacked series per person
+    const unknown = t("Unknown");
+    const byUser = new Map();
+    groups.forEach((g, i) => feedings.forEach((tm) => {
+      const d = new Date(tm.ended_at);
+      if (d < g.a || d >= g.b) return;
+      const name = tm.logged_by || unknown;
+      if (!byUser.has(name)) byUser.set(name, groups.map(() => 0));
+      byUser.get(name)[i]++;
+    }));
+    const total = (values) => values.reduce((s, v) => s + v, 0);
+    const palette = ["var(--primary-color)", "var(--accent-color, #ff9800)", "#43a047", "#ab47bc", "#29b6f6", "#8d6e63"];
+    let next = 0;
+    const users = [...byUser].sort((a, b) => total(b[1]) - total(a[1])).map(([name, values]) =>
+      ({ name, values, color: name === unknown ? "var(--secondary-text-color)" : palette[next++ % palette.length] }));
+    const per = { day: t("per day"), week: t("per week"), month: t("per month") }[p];
+    r.getElementById("t-users").textContent = `${t("Feedings by user")} ${per}`;
+    r.getElementById("g-users").innerHTML = users.length ? bars({ labels, unit: t("feedings"), height: 160, series: users })
+      : `<p class="empty">${t("No feedings in this period.")}</p>`;
+    r.getElementById("l-users").innerHTML = users.map((u) =>
+      `<span style="background:${u.color}"></span>${esc(u.name)} (${total(u.values)})`).join(" ");
     r.getElementById("g-ozFeeding").innerHTML = bars({ labels, unit: U(), goal: ozGoal ? toUnit(ozGoal) : null, height: 150,
       series: [series("ozFeeding", t("per feeding"), "var(--success-color, #43a047)")] });
     r.getElementById("t-bottle").textContent = `${t("Bottles")} ${suf}`;
