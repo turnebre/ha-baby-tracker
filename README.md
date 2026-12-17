@@ -67,7 +67,7 @@ A **Baby Tracker** entry appears in the sidebar (and in the companion app):
 | **Charts** | Day / week / month charts, including feedings by Home Assistant user |
 | **Settings** | What to track, bottle size, pediatrician's plan, milk limits, units, hints from the last 7 days |
 
-Tabs, cards and settings for features you don't track are hidden.
+Tabs, cards and settings for features you don't track are hidden. With feedings off and diapers on, the Feedings tab is called **Diapers** and shows only the diapers of the day.
 
 | Feedings | Breast milk |
 |---|---|

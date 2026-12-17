@@ -151,8 +151,8 @@ function line({ dots, unit, height = 170 }) {
 
 // Features a baby can choose not to track (Settings > What to track)
 const FEATURES = [["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["diapers", "Diapers"], ["growth", "Growth"]];
-// Tabs that only show up when their feature is tracked
-const TAB_FEATURE = { feedings: "feedings", breast_milk: "breast_milk", measurements: "growth" };
+// Tabs that only show up when one of their features is tracked (the Feedings tab also holds the diapers of the day)
+const TAB_FEATURES = { feedings: ["feedings", "diapers"], breast_milk: ["breast_milk"], measurements: ["growth"] };
 
 class BabyPanel extends HTMLElement {
   constructor() {
@@ -242,12 +242,12 @@ class BabyPanel extends HTMLElement {
   // ---------- what is tracked ----------
   _on(feature) { return (this._cfg.track || {})[feature] !== false; }
 
-  _visible(tab) { return !TAB_FEATURE[tab] || this._on(TAB_FEATURE[tab]); }
+  _visible(tab) { return !TAB_FEATURES[tab] || TAB_FEATURES[tab].some((f) => this._on(f)); }
 
   _paintTabs() {
     this._shown = Object.fromEntries(FEATURES.map(([k]) => [k, this._on(k)]));
     if (!this._visible(this._tab)) this._tab = "today";
-    this.shadowRoot.querySelector(".tabs").innerHTML = [["today", "Today"], ["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
+    this.shadowRoot.querySelector(".tabs").innerHTML = [["today", "Today"], ["feedings", this._on("feedings") ? "Feedings" : "Diapers"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
       .filter(([k]) => this._visible(k))
       .map(([k, e]) => `<button data-tab="${k}" class="${k === this._tab ? "active" : ""}">${t(e)}</button>`).join("");
   }
@@ -724,11 +724,12 @@ class BabyPanel extends HTMLElement {
     const count = this.shadowRoot.getElementById("feedings"); if (!count) return;
     const since = this._day, until = addDays(this._day, 1);
     let feedings = [], bottles = [], diapers = [];
+    const withFeedings = this._on("feedings");
     try {
       const range = { since: `${dateISO(since)} 00:00:00`, until: `${dateISO(until)} 00:00:00` };
-      feedings = (await this._service("list_feedings", range, true)).feedings;
+      if (withFeedings) feedings = (await this._service("list_feedings", range, true)).feedings;
       if (this._on("diapers")) diapers = (await this._service("list_diapers", range, true)).diapers;
-      bottles = (await this._service("list_bottles",
+      if (withFeedings) bottles = (await this._service("list_bottles",
         { since: `${dateISO(addDays(since, -1))} 00:00:00`, until: range.until }, true)).bottles;
     } catch (e) { this._notice(`${t("Error loading")}: ${e.message}`); }
     this._feedingsDay = feedings;
@@ -750,7 +751,7 @@ class BabyPanel extends HTMLElement {
         <button id="next" aria-label="${t("Next day")}" ${isToday ? "disabled" : ""}>›</button>
         ${isToday ? "" : `<button id="today" class="chip">${t("Today")}</button>`}
       </div>
-      <section class="card">
+      ${withFeedings ? `<section class="card">
         <div class="summary-day">
           <div><b>${amountN(total, 1)}</b> ${U()}${goal ? ` ${t("of")} ${amountN(goal, 1)}` : ""}</div>
           <div><b>${feedings.length}</b> ${t("feedings")}</div>
@@ -773,7 +774,7 @@ class BabyPanel extends HTMLElement {
               </li>`).join("")}</ul>
           </div>`).join("") : `<p class="empty">${t("No feedings this day.")}</p>`}
         <button class="secondary" id="add">${t("+ Add feeding to this day")}</button>
-      </section>
+      </section>` : ""}
       ${this._on("diapers") ? `<section class="card">
         <div class="row-title"><h2>🧷 ${t("Diapers of the day")}</h2><span class="sub">${diapers.length} · 💧 ${diapers.filter((x) => x.type === "pee").length} · 💩 ${diapers.filter((x) => x.type === "poop").length} · ${t("both")} ${diapers.filter((x) => x.type === "both").length}</span></div>
         ${diapers.length ? `<ul class="list">${diapers.slice().reverse().map((x) => `
@@ -798,7 +799,8 @@ class BabyPanel extends HTMLElement {
     count.querySelectorAll("[data-bottle]").forEach((el) => {
       el.onclick = () => this._editBottle(this._bottles[Number(el.dataset.bottle)]);
     });
-    $("add").onclick = () => {
+    const add = $("add");
+    if (add) add.onclick = () => {
       const base = isToday ? new Date() : new Date(this._day.getTime() + 12 * 3600 * 1000);
       this._editFeeding(null, base);
     };
