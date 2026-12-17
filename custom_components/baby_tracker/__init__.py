@@ -41,6 +41,7 @@ from .const import (
     DB_FILENAME,
     DOMAIN,
     EVENT_GROWTH_UNIT,
+    EVENT_TRACKING,
     EVENT_MEASUREMENT,
     EVENT_FEEDING,
     PRESCRIBED_INTERVAL_DEFAULT_H,
@@ -59,6 +60,8 @@ from .const import (
     LOCATIONS,
     LB_PER_KG,
     LIVE_WINDOW_MIN,
+    TRACK_KEYS,
+    tracking,
 )
 from .coordinator import BabyCoordinator, BabyRuntime
 from .db import BabyDB, BabyError
@@ -195,6 +198,9 @@ MEASUREMENT_SCHEMA = vol.Schema({
 })
 
 GROWTH_UNIT_SCHEMA = vol.Schema({vol.Required(CONF_GROWTH_UNIT): vol.In(GROWTH_UNITS)})
+
+# Only the features given change
+TRACKING_SCHEMA = vol.Schema({vol.Optional(name): cv.boolean for name in TRACK_KEYS})
 
 
 def _error(key: str, **data: Any) -> ServiceValidationError:
@@ -588,6 +594,19 @@ async def _set_growth_unit(hass: HomeAssistant, call: ServiceCall) -> ServiceRes
     return {"growth_unit": unit}
 
 
+async def _set_tracking(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """Choose which features the panel shows (data, entities and services are unaffected)."""
+    entry = _entry(hass, call)
+    changes = {key: call.data[name] for name, key in TRACK_KEYS.items() if name in call.data}
+    data = {**entry.data, **changes}
+    track = tracking(data)
+    if track != tracking(entry.data):
+        # No reload, for the same reason as the growth unit: open panels follow the event
+        hass.config_entries.async_update_entry(entry, data=data)
+        hass.bus.async_fire(EVENT_TRACKING, {"baby": entry.entry_id, "track": track})
+    return {"track": track}
+
+
 async def _list_measurements(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     rt = _runtime(hass, call)
     rows = await _db(hass, rt.db.measurements)
@@ -626,6 +645,7 @@ SERVICES: dict[str, tuple[Handler, vol.Schema]] = {
     "log_measurement": (_log_measurement, MEASUREMENT_SCHEMA),
     "delete_measurement": (_delete_measurement, ID_REQUIRED_SCHEMA),
     "set_growth_unit": (_set_growth_unit, GROWTH_UNIT_SCHEMA),
+    "set_tracking": (_set_tracking, TRACKING_SCHEMA),
     "mark_milestone": (_mark_milestone, MILESTONE_SCHEMA),
     "unmark_milestone": (_unmark_milestone, MILESTONE_ID_SCHEMA),
 }
@@ -679,7 +699,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         e = _entry(hass, call)
                         r = {**r, "baby": e.entry_id, "name": e.data[CONF_BABY_NAME],
                              "unit": e.data.get(CONF_UNIT, "oz"),
-                             "growth_unit": e.data.get(CONF_GROWTH_UNIT, GROWTH_UNIT_DEFAULT)}
+                             "growth_unit": e.data.get(CONF_GROWTH_UNIT, GROWTH_UNIT_DEFAULT),
+                             "track": tracking(e.data)}
                     return r
                 hass.services.async_register(
                     DOMAIN, name, _handler, schema=schema.extend({vol.Optional("baby"): cv.string}),
