@@ -60,14 +60,15 @@ A **Baby Tracker** entry appears in the sidebar (and in the companion app):
 
 | Tab | What you do there |
 |---|---|
-| **Today** | Last/next feeding, current bottle (*How much did baby drink?*), new bottle, diaper buttons, KPIs |
-| **Feedings** | Day view grouped by bottle, showing who logged each feeding; edit, delete, move feedings; diapers of the day |
+| **Today** | Last/next feeding, current bottle (*How much did baby drink?*), new bottle, KPIs |
+| **Feedings** | Day view grouped by bottle, showing who logged each feeding; edit, delete, move feedings |
+| **Diapers** | Diapers of each day; add, edit, delete |
 | **Breast milk** | Stash with expiry, save milk, log pumping sessions |
 | **Growth** | Weight / length / head circumference and their charts |
 | **Charts** | Day / week / month charts, including feedings by Home Assistant user |
 | **Settings** | What to track, bottle size, pediatrician's plan, milk limits, units, hints from the last 7 days |
 
-Tabs, cards and settings for features you don't track are hidden. With feedings off and diapers on, the Feedings tab is called **Diapers** and shows only the diapers of the day.
+Tabs, cards and settings for features you don't track are hidden.
 
 | Feedings | Breast milk |
 |---|---|

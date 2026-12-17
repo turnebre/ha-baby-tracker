@@ -151,8 +151,8 @@ function line({ dots, unit, height = 170 }) {
 
 // Features a baby can choose not to track (Settings > What to track)
 const FEATURES = [["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["diapers", "Diapers"], ["growth", "Growth"]];
-// Tabs that only show up when one of their features is tracked (the Feedings tab also holds the diapers of the day)
-const TAB_FEATURES = { feedings: ["feedings", "diapers"], breast_milk: ["breast_milk"], measurements: ["growth"] };
+// Tabs that only show up when their feature is tracked
+const TAB_FEATURE = { feedings: "feedings", diapers: "diapers", breast_milk: "breast_milk", measurements: "growth" };
 
 class BabyPanel extends HTMLElement {
   constructor() {
@@ -242,12 +242,12 @@ class BabyPanel extends HTMLElement {
   // ---------- what is tracked ----------
   _on(feature) { return (this._cfg.track || {})[feature] !== false; }
 
-  _visible(tab) { return !TAB_FEATURES[tab] || TAB_FEATURES[tab].some((f) => this._on(f)); }
+  _visible(tab) { return !TAB_FEATURE[tab] || this._on(TAB_FEATURE[tab]); }
 
   _paintTabs() {
     this._shown = Object.fromEntries(FEATURES.map(([k]) => [k, this._on(k)]));
     if (!this._visible(this._tab)) this._tab = "today";
-    this.shadowRoot.querySelector(".tabs").innerHTML = [["today", "Today"], ["feedings", this._on("feedings") ? "Feedings" : "Diapers"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
+    this.shadowRoot.querySelector(".tabs").innerHTML = [["today", "Today"], ["feedings", "Feedings"], ["diapers", "Diapers"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
       .filter(([k]) => this._visible(k))
       .map(([k, e]) => `<button data-tab="${k}" class="${k === this._tab ? "active" : ""}">${t(e)}</button>`).join("");
   }
@@ -269,7 +269,7 @@ class BabyPanel extends HTMLElement {
       const f = this.shadowRoot.getElementById("form-tracking");
       if (f) FEATURES.forEach(([k]) => { if (f[k].checked === was[k]) f[k].checked = this._on(k); });
       this._hideSettings();
-    } else if (tab !== this._tab || ["today", "feedings", "charts"].includes(this._tab)) {
+    } else if (tab !== this._tab || ["today", "charts"].includes(this._tab)) {
       this._paint();
     }
   }
@@ -382,6 +382,7 @@ class BabyPanel extends HTMLElement {
     try {
       this._unsub = await this._hass.connection.subscribeEvents(() => {
         if (this._tab === "feedings") this._loadFeedings();
+        if (this._tab === "diapers") this._loadDiapers();
         if (this._tab === "breast_milk") this._loadBreastMilk();
         if (this._tab === "charts") this._paintCharts();
       }, "baby_tracker_feeding_logged");
@@ -413,6 +414,7 @@ class BabyPanel extends HTMLElement {
     if (this._tab === "today") { c.innerHTML = this._htmlToday(); this._paintSummary(); this._bindToday(); }
     if (this._tab === "settings") { c.innerHTML = this._htmlSettings(); this._bindSettings(); }
     if (this._tab === "feedings") { c.innerHTML = `<div id="feedings"></div>`; this._loadFeedings(); }
+    if (this._tab === "diapers") { c.innerHTML = `<div id="diapers"></div>`; this._loadDiapers(); }
     if (this._tab === "breast_milk") { c.innerHTML = this._htmlBreastMilk(); this._bindBreastMilk(); this._loadBreastMilk(); }
     if (this._tab === "measurements") { c.innerHTML = this._htmlMeasurements(); this._bindMeasurements(); this._loadMeasurements(); }
     if (this._tab === "charts") { c.innerHTML = this._htmlCharts(); this._bindCharts(); this._paintCharts(); }
@@ -661,7 +663,7 @@ class BabyPanel extends HTMLElement {
       </form>
       <div class="buttons">${isNew ? "" : `<button class="danger" id="delete-diaper">${t("Delete")}</button>`}<span class="flex"></span>
         <button class="secondary" id="cancel">${t("Cancel")}</button><button class="primary" id="save-diaper">${t("Save")}</button></div>`);
-    const ready = () => { close(); if (this._tab === "feedings") this._loadFeedings(); };
+    const ready = () => { close(); if (this._tab === "diapers") this._loadDiapers(); };
     dlg.querySelector("#save-diaper").onclick = async () => {
       const f = dlg.querySelector("#form-diaper");
       const d = { ended_at: toServiceDate(f.ended_at.value), type: f.type.value };
@@ -719,17 +721,69 @@ class BabyPanel extends HTMLElement {
     return d;
   }
 
+  // ---------- Day navigation (Feedings and Diapers) ----------
+  _htmlDayNav() {
+    const isToday = dateISO(this._day) === dateISO(new Date());
+    return `
+      <div class="navday">
+        <button id="prev" aria-label="${t("Previous day")}">‹</button>
+        <input type="date" id="date" value="${dateISO(this._day)}" max="${dateISO(new Date())}">
+        <button id="next" aria-label="${t("Next day")}" ${isToday ? "disabled" : ""}>›</button>
+        ${isToday ? "" : `<button id="today" class="chip">${t("Today")}</button>`}
+      </div>`;
+  }
+
+  _bindDayNav(el, reload) {
+    const $ = (id) => el.querySelector(`#${id}`);
+    const go = (day) => { this._day = day; reload(); };
+    $("prev").onclick = () => go(addDays(this._day, -1));
+    $("next").onclick = () => go(addDays(this._day, 1));
+    const today = $("today");
+    if (today) today.onclick = () => go(startOfDay(new Date()));
+    $("date").onchange = (e) => { if (e.target.value) go(startOfDay(new Date(e.target.value + "T00:00"))); };
+  }
+
+  // Default time for a record added from a day view: now, or noon of a past day
+  _newRecordTime() {
+    return dateISO(this._day) === dateISO(new Date()) ? new Date() : new Date(this._day.getTime() + 12 * 3600 * 1000);
+  }
+
+  // ---------- Diapers of the day ----------
+  async _loadDiapers() {
+    const count = this.shadowRoot.getElementById("diapers"); if (!count) return;
+    const range = { since: `${dateISO(this._day)} 00:00:00`, until: `${dateISO(addDays(this._day, 1))} 00:00:00` };
+    let diapers = [];
+    try { diapers = (await this._service("list_diapers", range, true)).diapers; }
+    catch (e) { this._notice(`${t("Error loading")}: ${e.message}`); }
+    this._diapersDay = diapers;
+    count.innerHTML = `${this._htmlDayNav()}
+      <section class="card">
+        <div class="row-title"><h2>🧷 ${t("Diapers of the day")}</h2><span class="sub">${diapers.length} · 💧 ${diapers.filter((x) => x.type === "pee").length} · 💩 ${diapers.filter((x) => x.type === "poop").length} · ${t("both")} ${diapers.filter((x) => x.type === "both").length}</span></div>
+        ${diapers.length ? `<ul class="list">${diapers.slice().reverse().map((x) => `
+          <li data-diaper="${x.id}">
+            <span class="hhmm">${hhmm(x.ended_at)}</span>
+            <span class="oz">${DIAPER_TYPES[x.type] || x.type}</span>
+            <span class="goal-t">${x.color ? `${COLOR_NAME[x.color] || x.color} · ${CONSISTENCY_NAME[x.consistency] || x.consistency || ""}` : ""}${x.note ? ` · ${esc(x.note)}` : ""}</span>
+            <span class="source">${esc(x.logged_by || "")}</span>
+          </li>`).join("")}</ul>` : `<p class="empty">${t("No diapers this day.")}</p>`}
+        <button class="secondary" id="add-diaper">${t("+ Add diaper to this day")}</button>
+      </section>`;
+    this._bindDayNav(count, () => this._loadDiapers());
+    count.querySelectorAll("li[data-diaper]").forEach((li) => {
+      li.onclick = () => this._editDiaper(this._diapersDay.find((x) => x.id === Number(li.dataset.diaper)));
+    });
+    count.querySelector("#add-diaper").onclick = () => this._editDiaper(null, this._newRecordTime());
+  }
+
   // ---------- Feedings per day, grouped by bottle ----------
   async _loadFeedings() {
     const count = this.shadowRoot.getElementById("feedings"); if (!count) return;
     const since = this._day, until = addDays(this._day, 1);
-    let feedings = [], bottles = [], diapers = [];
-    const withFeedings = this._on("feedings");
+    let feedings = [], bottles = [];
     try {
       const range = { since: `${dateISO(since)} 00:00:00`, until: `${dateISO(until)} 00:00:00` };
-      if (withFeedings) feedings = (await this._service("list_feedings", range, true)).feedings;
-      if (this._on("diapers")) diapers = (await this._service("list_diapers", range, true)).diapers;
-      if (withFeedings) bottles = (await this._service("list_bottles",
+      feedings = (await this._service("list_feedings", range, true)).feedings;
+      bottles = (await this._service("list_bottles",
         { since: `${dateISO(addDays(since, -1))} 00:00:00`, until: range.until }, true)).bottles;
     } catch (e) { this._notice(`${t("Error loading")}: ${e.message}`); }
     this._feedingsDay = feedings;
@@ -744,14 +798,8 @@ class BabyPanel extends HTMLElement {
     const goal = this._num("goal_oz_day");
     const isToday = dateISO(this._day) === dateISO(new Date());
     const STATE = { open: t("Current"), finished: t("Finished"), incomplete: t("Incomplete") };
-    count.innerHTML = `
-      <div class="navday">
-        <button id="prev" aria-label="${t("Previous day")}">‹</button>
-        <input type="date" id="date" value="${dateISO(this._day)}" max="${dateISO(new Date())}">
-        <button id="next" aria-label="${t("Next day")}" ${isToday ? "disabled" : ""}>›</button>
-        ${isToday ? "" : `<button id="today" class="chip">${t("Today")}</button>`}
-      </div>
-      ${withFeedings ? `<section class="card">
+    count.innerHTML = `${this._htmlDayNav()}
+      <section class="card">
         <div class="summary-day">
           <div><b>${amountN(total, 1)}</b> ${U()}${goal ? ` ${t("of")} ${amountN(goal, 1)}` : ""}</div>
           <div><b>${feedings.length}</b> ${t("feedings")}</div>
@@ -774,45 +822,15 @@ class BabyPanel extends HTMLElement {
               </li>`).join("")}</ul>
           </div>`).join("") : `<p class="empty">${t("No feedings this day.")}</p>`}
         <button class="secondary" id="add">${t("+ Add feeding to this day")}</button>
-      </section>` : ""}
-      ${this._on("diapers") ? `<section class="card">
-        <div class="row-title"><h2>🧷 ${t("Diapers of the day")}</h2><span class="sub">${diapers.length} · 💧 ${diapers.filter((x) => x.type === "pee").length} · 💩 ${diapers.filter((x) => x.type === "poop").length} · ${t("both")} ${diapers.filter((x) => x.type === "both").length}</span></div>
-        ${diapers.length ? `<ul class="list">${diapers.slice().reverse().map((x) => `
-          <li data-diaper="${x.id}">
-            <span class="hhmm">${hhmm(x.ended_at)}</span>
-            <span class="oz">${DIAPER_TYPES[x.type] || x.type}</span>
-            <span class="goal-t">${x.color ? `${COLOR_NAME[x.color] || x.color} · ${CONSISTENCY_NAME[x.consistency] || x.consistency || ""}` : ""}${x.note ? ` · ${esc(x.note)}` : ""}</span>
-            <span class="source">${esc(x.logged_by || "")}</span>
-          </li>`).join("")}</ul>` : `<p class="empty">${t("No diapers this day.")}</p>`}
-        <button class="secondary" id="add-diaper">${t("+ Add diaper to this day")}</button>
-      </section>` : ""}`;
-    const $ = (id) => count.querySelector(`#${id}`);
-    $("prev").onclick = () => { this._day = addDays(this._day, -1); this._loadFeedings(); };
-    if (!isToday) {
-      $("next").onclick = () => { this._day = addDays(this._day, 1); this._loadFeedings(); };
-      $("today").onclick = () => { this._day = startOfDay(new Date()); this._loadFeedings(); };
-    }
-    $("date").onchange = (e) => { if (e.target.value) { this._day = startOfDay(new Date(e.target.value + "T00:00")); this._loadFeedings(); } };
+      </section>`;
+    this._bindDayNav(count, () => this._loadFeedings());
     count.querySelectorAll("li[data-id]").forEach((li) => {
       li.onclick = () => this._editFeeding(this._feedingsDay.find((tm) => tm.id === Number(li.dataset.id)));
     });
     count.querySelectorAll("[data-bottle]").forEach((el) => {
       el.onclick = () => this._editBottle(this._bottles[Number(el.dataset.bottle)]);
     });
-    const add = $("add");
-    if (add) add.onclick = () => {
-      const base = isToday ? new Date() : new Date(this._day.getTime() + 12 * 3600 * 1000);
-      this._editFeeding(null, base);
-    };
-    this._diapersDay = diapers;
-    count.querySelectorAll("li[data-diaper]").forEach((li) => {
-      li.onclick = () => this._editDiaper(this._diapersDay.find((x) => x.id === Number(li.dataset.diaper)));
-    });
-    const addDiaper = $("add-diaper");
-    if (addDiaper) addDiaper.onclick = () => {
-      const base = isToday ? new Date() : new Date(this._day.getTime() + 12 * 3600 * 1000);
-      this._editDiaper(null, base);
-    };
+    count.querySelector("#add").onclick = () => this._editFeeding(null, this._newRecordTime());
   }
 
   _modal(html) {

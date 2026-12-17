@@ -5,6 +5,7 @@ While the version is 0.x, minor versions may contain breaking changes.
 
 ## [Unreleased]
 ### Added
+- **Diapers** tab with the diapers of each day (they used to be listed in the Feedings tab).
 - Choose what to track for each baby (feedings, breast milk, diapers, growth) when adding the baby, in **Configure**, in the
   panel's **Settings** tab or with `baby_tracker.set_tracking`. The panel hides what is not tracked; records, entities and
   actions are not affected.
@@ -13,7 +14,7 @@ While the version is 0.x, minor versions may contain breaking changes.
   user's name on each row of the Feedings tab, and a **Feedings by user** card on the Charts tab.
 ### Removed
 - Today tab: the diaper quick-log card and the "Diapers today" tile, and the diaper count in the daily summary. Diapers can
-  still be logged and edited from the Feedings tab.
+  still be logged and edited from the new Diapers tab.
 
 ## [2.0.0] - 2026-11-23 - English-only fork
 ### Changed
