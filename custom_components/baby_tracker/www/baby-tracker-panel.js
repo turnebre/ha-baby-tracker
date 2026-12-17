@@ -50,6 +50,12 @@ const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); retur
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+function hoursText(h) {
+  if (h === null || h === undefined || isNaN(h)) return "—";
+  const min = Math.round(h * 60), hh = Math.floor(min / 60), m = min % 60;
+  return hh ? `${hh} h ${pad(m)} min` : `${m} min`;
+}
+
 function relative(iso) {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
@@ -360,7 +366,6 @@ class BabyPanel extends HTMLElement {
     return `
       <section class="hero" id="hero"></section>
       <section class="card" id="bottle"></section>
-      <section class="card" id="diaper"></section>
       <section class="kpis" id="kpis"></section>
       <section class="card">
         <details id="detail">
@@ -473,24 +478,22 @@ class BabyPanel extends HTMLElement {
   _paintSummary() {
     this._paintHero();
     this._paintBottle();
-    this._paintDiaper();
     const k = this.shadowRoot.getElementById("kpis"); if (!k) return;
     const ozToday = this._num("oz_today") ?? 0, goal = this._num("goal_oz_day");
     const progress = goal ? Math.min(100, Math.round(ozToday / goal * 100)) : 0;
     const pct = this._num("pct_finished"), rate = this._num("oz_per_hour");
-    const ph = this._st("diapers_today"), tp = ph ? ph.attributes : {};
     k.innerHTML = `
       ${this._htmlGoalToday(ozToday) || `<div class="kpi complete">
-        <div class="label">${t("Today: {a} of {b} · {c} feedings · {d} bottles · {e} diapers", { a: amountN(ozToday, 1), b: amount(goal, 1), c: this._val("feedings_today") ?? 0, d: this._val("bottles_today") ?? 0, e: this._val("diapers_today") ?? 0 })}</div>
+        <div class="label">${t("Today: {a} of {b} · {c} feedings · {d} bottles", { a: amountN(ozToday, 1), b: amount(goal, 1), c: this._val("feedings_today") ?? 0, d: this._val("bottles_today") ?? 0 })}</div>
         <div class="progress"><div style="width:${progress}%"></div></div>
         <div class="sub">${t("{p}% of goal", { p: progress })} · ${Math.round(ozToday * ML_PER_OZ)} ml</div>
       </div>`}
       <div class="kpi"><div class="label">${t("Rate (last 24 h)")}</div><div class="num">${amountN(rate, 2)} <small>${U()}/h</small></div>
         <div class="sub">${t("goal")} ${goal ? amount(goal / 24, 2) : "—"}/h</div></div>
       <div class="kpi"><div class="label">${t("Per feeding (7 d)")}</div><div class="num">${amountN(this._num("oz_per_feeding"), 2)} <small>${U()}</small></div>
-        <div class="sub">${t("{n} feedings/day · every {h} h", { n: num(this._num("feedings_per_day"), 1), h: num(this._num("interval"), 1) })}</div></div>
-      <div class="kpi"><div class="label">${t("Diapers today")}</div><div class="num sm">💧 ${tp.pee ?? 0} · 💩 ${tp.poop ?? 0} · ${t("both")} ${tp.both ?? 0}</div>
-        <div class="sub">${t("{n}/day (7 d) · every {h} h", { n: num(this._num("diapers_per_day"), 1), h: num(this._num("diaper_interval"), 1) })}</div></div>
+        <div class="sub">${t("avg {a}/day (7 d)", { a: amount(this._num("average_7d"), 1) })}</div></div>
+      <div class="kpi"><div class="label">${t("Feeds every (48 h)")}</div><div class="num sm">${hoursText(this._num("interval"))}</div>
+        <div class="sub">${t("{n} feedings/day (7 d)", { n: num(this._num("feedings_per_day"), 1) })}</div></div>
       <div class="kpi"><div class="label">${t("Bottles finished (7 d)")}</div><div class="num">${pct === null ? "—" : `${pct}<small>%</small>`}</div>
         <div class="sub">${t("wasted")} ${amount(this._num("wasted_7d"), 1)}</div></div>
       <div class="kpi"><div class="label">${t("Age")}</div><div class="num sm">${ageText(this._val("age"))}</div></div>
@@ -519,7 +522,7 @@ class BabyPanel extends HTMLElement {
     const days = r.days_7d || [];
     return `
       <div class="kpi complete">
-        <div class="label">${t("Today: {a} · {c} feedings · {d} bottles · {e} diapers", { a: amount(ozToday, 1), c: this._val("feedings_today") ?? 0, d: this._val("bottles_today") ?? 0, e: this._val("diapers_today") ?? 0 })}</div>
+        <div class="label">${t("Today: {a} · {c} feedings · {d} bottles", { a: amount(ozToday, 1), c: this._val("feedings_today") ?? 0, d: this._val("bottles_today") ?? 0 })}</div>
         <div class="progress ref" title="${t("Shaded zone: where intake should be by now")}">
           <div class="fill ${r.state}" style="width:${pctOf(ozToday)}%"></div>
           <div class="band" style="left:${pctOf(r.expected_minimum)}%;width:${Math.max(1, pctOf(r.expected_ideal) - pctOf(r.expected_minimum))}%"></div>
@@ -567,73 +570,12 @@ class BabyPanel extends HTMLElement {
   }
 
   // ---------- Diapers ----------
-  _paintDiaper() {
-    const el = this.shadowRoot.getElementById("diaper"); if (!el) return;
-    const u = this._st("last_diaper"), pee = this._val("last_pee");
-    const ok = u && !["unknown", "unavailable"].includes(u.state);
-    const a = ok ? u.attributes : {};
-    el.innerHTML = `
-      <div class="row-title"><h2>🧷 ${t("Diaper")}</h2>
-        <span class="sub">${ok ? `${t("last")} ${hhmm(u.state)} (${relative(u.state)}) · ${DIAPER_TYPES[a.type] || ""}${a.color ? ` · ${COLOR_NAME[a.color] || a.color}` : ""}` : t("no records")}</span></div>
-      ${pee ? `<div class="sub">${t("Last pee")} ${relative(pee)}</div>` : ""}
-      <div class="chips large" id="chips-diaper">
-        <button class="chip" data-p="pee">${DIAPER_TYPES.pee}</button>
-        <button class="chip" data-p="poop">${DIAPER_TYPES.poop}</button>
-        <button class="chip" data-p="both">${DIAPER_TYPES.both}</button>
-      </div>`;
-    el.querySelector("#chips-diaper").onclick = (e) => {
-      const b = e.target.closest("button[data-p]"); if (!b) return;
-      this._logDiaper(b.dataset.p);
-    };
-  }
-
-  async _logDiaper(type, ended_at = null) {
-    let extra = {};
-    if (type !== "pee") {
-      extra = await this._askPoop();
-      if (!extra) return;
-    }
-    const data = { type, source: "app", ...extra, ...(ended_at ? { ended_at } : {}) };
-    const p = await this._action(() => this._service("log_diaper", data, true));
-    this._notice(`${t("Diaper logged:")} ${DIAPER_TYPES[p.type]}${p.color ? ` · ${COLOR_NAME[p.color]}` : ""}${this._noticeColor(p.color)}`);
-    return p;
-  }
-
   _noticeColor(color) {
     const days = this._num("age") ?? 99;
     if (color === "red" || color === "white" || (color === "black" && days > 5)) {
       return ` — ${t("this color is worth mentioning to the pediatrician")}`;
     }
     return "";
-  }
-
-  // Poop color and consistency; returns {color, consistency} or null if cancelled
-  _askPoop(current = {}) {
-    return new Promise((resolver) => {
-      // Preselects the baby's usual poop configured in Configure
-      const sel = { color: current.color || this._cfg.poop_color || null,
-                    consistency: current.consistency || this._cfg.poop_consistency || null };
-      const { dlg, close } = this._modal(`
-        <h2>${t("What was the poop like?")}</h2>
-        <div class="label">${t("Color")}</div>
-        <div class="chips" id="op-color">${COLORS.map(([k, e, c]) =>
-          `<button class="chip ${sel.color === k ? "active" : ""}" data-c="${k}"><span class="shows" style="background:${c}"></span>${e}</button>`).join("")}</div>
-        <div class="label sep-label">${t("Consistency")}</div>
-        <div class="chips" id="op-cons">${CONSISTENCIES.map(([k, e]) =>
-          `<button class="chip ${sel.consistency === k ? "active" : ""}" data-k="${k}">${e}</button>`).join("")}</div>
-        <div class="buttons"><span class="flex"></span>
-          <button class="secondary" id="cancel">${t("Cancel")}</button>
-          <button class="primary" id="ok-poop">${t("Save")}</button></div>`);
-      const mark = (count, attr, val) => count.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x.dataset[attr] === val));
-      dlg.querySelector("#op-color").onclick = (e) => { const b = e.target.closest("[data-c]"); if (!b) return; sel.color = b.dataset.c; mark(dlg.querySelector("#op-color"), "c", sel.color); };
-      dlg.querySelector("#op-cons").onclick = (e) => { const b = e.target.closest("[data-k]"); if (!b) return; sel.consistency = b.dataset.k; mark(dlg.querySelector("#op-cons"), "k", sel.consistency); };
-      dlg.querySelector("#ok-poop").onclick = () => {
-        if (!sel.color || !sel.consistency) { this._notice(t("Choose color and consistency (or \"Not sure\")")); return; }
-        close(); resolver(sel);
-      };
-      dlg.querySelector("#cancel").onclick = () => { close(); resolver(null); };
-      dlg.querySelector(".background").addEventListener("click", (e) => { if (e.target.classList.contains("background")) resolver(null); });
-    });
   }
 
   _editDiaper(p, base) {
@@ -757,7 +699,7 @@ class BabyPanel extends HTMLElement {
                 <span class="oz">${amount(tm.oz_taken, 2)}</span>
                 <span class="goal-t">${TYPES[tm.type] || tm.type}${tm.note ? ` · ${esc(tm.note)}` : ""}</span>
                 <span class="badge ${tm.confidence}">${CONFIDENCES[tm.confidence] || tm.confidence}</span>
-                <span class="source">${SOURCES[tm.source] || esc(tm.source || "")}</span>
+                <span class="source">${SOURCES[tm.source] || esc(tm.source || "")}${tm.logged_by ? ` · ${esc(tm.logged_by)}` : ""}</span>
               </li>`).join("")}</ul>
           </div>`).join("") : `<p class="empty">${t("No feedings this day.")}</p>`}
         <button class="secondary" id="add">${t("+ Add feeding to this day")}</button>
@@ -1290,6 +1232,7 @@ class BabyPanel extends HTMLElement {
       <section class="card"><h2 id="t-oz"></h2><div id="g-oz"></div>
         <div class="legend"><span class="c1"></span>${TYPES.formula} <span class="c4"></span>${TYPES.breast_milk} <span class="c3"></span>${t("Goal")}</div></section>
       <section class="card"><h2 id="t-feedings"></h2><div id="g-feedings"></div></section>
+      <section class="card"><h2 id="t-users"></h2><div id="g-users"></div><div class="legend" id="l-users"></div></section>
       <section class="card"><h2>${t("Average per feeding")}</h2><div id="g-ozFeeding"></div></section>
       <section class="card"><h2 id="t-bottle"></h2><div id="g-bottle"></div></section>
       <section class="card"><h2>${t("Bottles finished (%)")}</h2><div id="g-term"></div></section>
@@ -1389,6 +1332,27 @@ class BabyPanel extends HTMLElement {
     r.getElementById("t-feedings").textContent = `${t("Feedings")} ${suf}`;
     r.getElementById("g-feedings").innerHTML = bars({ labels, unit: t("feedings"), goal: feedingsGoal,
       series: [series("feedings", t("feedings"), "var(--accent-color, #ff9800)")] });
+    // Feedings per user: raw counts (not averaged), one stacked series per person
+    const unknown = t("Unknown");
+    const byUser = new Map();
+    groups.forEach((g, i) => feedings.forEach((tm) => {
+      const d = new Date(tm.ended_at);
+      if (d < g.a || d >= g.b) return;
+      const name = tm.logged_by || unknown;
+      if (!byUser.has(name)) byUser.set(name, groups.map(() => 0));
+      byUser.get(name)[i]++;
+    }));
+    const total = (values) => values.reduce((s, v) => s + v, 0);
+    const palette = ["var(--primary-color)", "var(--accent-color, #ff9800)", "#43a047", "#ab47bc", "#29b6f6", "#8d6e63"];
+    let next = 0;
+    const users = [...byUser].sort((a, b) => total(b[1]) - total(a[1])).map(([name, values]) =>
+      ({ name, values, color: name === unknown ? "var(--secondary-text-color)" : palette[next++ % palette.length] }));
+    const per = { day: t("per day"), week: t("per week"), month: t("per month") }[p];
+    r.getElementById("t-users").textContent = `${t("Feedings by user")} ${per}`;
+    r.getElementById("g-users").innerHTML = users.length ? bars({ labels, unit: t("feedings"), height: 160, series: users })
+      : `<p class="empty">${t("No feedings in this period.")}</p>`;
+    r.getElementById("l-users").innerHTML = users.map((u) =>
+      `<span style="background:${u.color}"></span>${esc(u.name)} (${total(u.values)})`).join(" ");
     r.getElementById("g-ozFeeding").innerHTML = bars({ labels, unit: U(), goal: ozGoal ? toUnit(ozGoal) : null, height: 150,
       series: [series("ozFeeding", t("per feeding"), "var(--success-color, #43a047)")] });
     r.getElementById("t-bottle").textContent = `${t("Bottles")} ${suf}`;

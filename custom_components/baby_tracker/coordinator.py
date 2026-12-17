@@ -24,6 +24,7 @@ from .const import (
     ML_PER_KG_DAY,
     ML_PER_OZ,
     OZ_DAY_MAX,
+    UNKNOWN_USER,
 )
 from .db import BabyDB
 
@@ -198,7 +199,7 @@ class BabyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for a, b in zip(recent, recent[1:])
             if 0.5 <= (b - a).total_seconds() / 3600 <= 8
         ]
-        interval_h = round(median(intervals), 2) if len(intervals) >= 3 else None
+        interval_h = round(median(intervals), 2) if intervals else None
 
         last = self.db.last_feeding()
         last_ended_at = _parse(last["ended_at"]) if last else None
@@ -272,7 +273,17 @@ class BabyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reference = self._reference(rt, now, today, today_start, today_d["oz"], goal, next_feeding, series, first_day,
                                     feedings_goal)
 
+        # Feedings per Home Assistant user (all time comes from the database, not limited to SERIES_DAYS)
+        feedings_by_user: dict[str, dict[str, int]] = {}
+        week_start = dt_util.start_of_local_day(today - timedelta(days=6))
+        for window, since in (("today", today_start), ("7d", week_start), ("all", None)):
+            counts = self.db.feeding_counts_by_user(dt_util.as_utc(since).isoformat() if since else None)
+            for user, n in counts.items():
+                per_user = feedings_by_user.setdefault(user or UNKNOWN_USER, {"today": 0, "7d": 0, "all": 0})
+                per_user[window] += n
+
         return {
+            "feedings_by_user": feedings_by_user,
             "reference": reference,
             "last": last,
             "last_ended_at": last_ended_at,

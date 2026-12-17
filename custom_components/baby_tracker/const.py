@@ -56,7 +56,10 @@ LIVE_WINDOW_MIN = 5
 # A time up to 5 min in the future is tolerated (skewed clocks); anything beyond is rejected.
 FUTURE_TOLERANCE_MIN = 5
 
-DIAPER_TYPES = ["pee", "poop", "both"]
+# Bucket for feedings with no Home Assistant user (automations, voice, older records)
+UNKNOWN_USER = "Unknown"
+
+DIAPER_TYPES =["pee", "poop", "both"]
 POOP_COLORS = ["yellow", "green", "brown", "orange", "black", "red", "white", "not_sure"]
 POOP_CONSISTENCIES = ["watery", "seedy", "pasty", "hard", "not_sure"]
 
