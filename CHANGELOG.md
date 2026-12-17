@@ -5,6 +5,9 @@ While the version is 0.x, minor versions may contain breaking changes.
 
 ## [Unreleased]
 ### Added
+- Choose what to track for each baby (feedings, breast milk, diapers, growth) when adding the baby, in **Configure**, in the
+  panel's **Settings** tab or with `baby_tracker.set_tracking`. The panel hides what is not tracked; records, entities and
+  actions are not affected.
 - Today tab: new **Feeds every** tile with the typical time between feedings (median over the last 48 h, from 2 feedings on) and feedings/day (7 d).
 - See who logged each feeding: a **Last feeding by** sensor, per-user feeding counts (today, 7 days, all time) as sensors, the
   user's name on each row of the Feedings tab, and a **Feedings by user** card on the Charts tab.

@@ -49,6 +49,7 @@ Copy `custom_components/baby_tracker` into your `config/custom_components/` fold
 
 When adding a baby you set the **name, date of birth, usual bottle size and main milk type**.
 Later, **Configure** lets you change name, date of birth, sex, **unit (oz/ml)**, **growth units (lb/in or kg/cm)** and the **usual poop color/consistency**. The growth units can also be changed from the panel's **Settings** tab.
+**What to track** (feedings, breast milk, diapers, growth; all on by default) is chosen per baby when you add them, in **Configure** or in the panel's **Settings** tab. The panel hides what you turn off; nothing is deleted, and entities, actions and voice tools keep working.
 The **Settings** tab in the panel holds the pediatrician's plan (daily goal, daytime interval, bedtime and wake-up) and milk limits.
 
 > The internal domain is `baby_tracker` (entities and actions use it, e.g. `baby_tracker.log_feeding`).
@@ -64,7 +65,9 @@ A **Baby Tracker** entry appears in the sidebar (and in the companion app):
 | **Breast milk** | Stash with expiry, save milk, log pumping sessions |
 | **Growth** | Weight / length / head circumference and their charts |
 | **Charts** | Day / week / month charts, including feedings by Home Assistant user |
-| **Settings** | Bottle size, pediatrician's plan, milk limits, hints from the last 7 days |
+| **Settings** | What to track, bottle size, pediatrician's plan, milk limits, units, hints from the last 7 days |
+
+Tabs, cards and settings for features you don't track are hidden.
 
 | Feedings | Breast milk |
 |---|---|
@@ -108,6 +111,7 @@ All actions accept an optional `baby` field (entry id or baby name) — required
 | `baby_tracker.log_diaper` · `baby_tracker.correct_diaper` · `baby_tracker.delete_diaper` | Diapers |
 | `baby_tracker.log_measurement` · `baby_tracker.delete_measurement` | Growth measurements (`log_measurement` takes `weight_lb`/`height_in`/`head_in` or `weight_kg`/`height_cm`/`head_cm`) |
 | `baby_tracker.set_growth_unit` | Choose imperial (lb, in) or metric (kg, cm) for entering and showing growth measurements |
+| `baby_tracker.set_tracking` | Choose what the panel shows: `feedings`, `breast_milk`, `diapers`, `growth` (only the fields given change) |
 | `baby_tracker.list_*` | Read data (return a response) |
 
 Every response includes `baby`, `name`, `unit` and `growth_unit`, handy for your own notifications.

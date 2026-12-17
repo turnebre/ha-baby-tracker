@@ -149,6 +149,11 @@ function line({ dots, unit, height = 170 }) {
   return svg + "</svg>";
 }
 
+// Features a baby can choose not to track (Settings > What to track)
+const FEATURES = [["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["diapers", "Diapers"], ["growth", "Growth"]];
+// Tabs that only show up when their feature is tracked
+const TAB_FEATURE = { feedings: "feedings", breast_milk: "breast_milk", measurements: "growth" };
+
 class BabyPanel extends HTMLElement {
   constructor() {
     super();
@@ -167,6 +172,7 @@ class BabyPanel extends HTMLElement {
     let sel = null;
     try { sel = localStorage.getItem("baby_tracker_baby"); } catch (e) { /* no storage available */ }
     this._chooseBaby(this._babies.find((b) => b.entry_id === sel) || this._babies[0], false);
+    if (this._ready) this._showTracking();
   }
 
   _chooseBaby(b, repaint = true) {
@@ -178,6 +184,7 @@ class BabyPanel extends HTMLElement {
       const n = this.shadowRoot.getElementById("title-name"); if (n) n.textContent = b.name;
       this.shadowRoot.querySelectorAll("#selector-baby button").forEach((x) => x.classList.toggle("active", x.dataset.baby === b.entry_id));
       this._updateAge();
+      this._paintTabs();
       this._paint();
       this._syncGrowthUnit();
     }
@@ -204,8 +211,11 @@ class BabyPanel extends HTMLElement {
   // the age sensor, which also carries the unit, for changes made while the panel is open.
   async _syncGrowthUnit() {
     const cfg = this._cfg;
-    try { this._applyGrowthUnit((await this._service("list_stashes", {}, true)).growth_unit, cfg); }
-    catch (e) { /* the age sensor still keeps the unit in sync */ }
+    try {
+      const r = await this._service("list_stashes", {}, true);
+      this._applyGrowthUnit(r.growth_unit, cfg);
+      this._applyTracking(r.track, cfg);
+    } catch (e) { /* the age sensor still keeps the unit in sync */ }
   }
 
   _followGrowthUnit() {
@@ -227,6 +237,48 @@ class BabyPanel extends HTMLElement {
       const sel = this.shadowRoot.querySelector("#form-units select");
       if (sel && sel.value === from) sel.value = u; // leave it alone if the user already picked something else
     }
+  }
+
+  // ---------- what is tracked ----------
+  _on(feature) { return (this._cfg.track || {})[feature] !== false; }
+
+  _visible(tab) { return !TAB_FEATURE[tab] || this._on(TAB_FEATURE[tab]); }
+
+  _paintTabs() {
+    this._shown = Object.fromEntries(FEATURES.map(([k]) => [k, this._on(k)]));
+    if (!this._visible(this._tab)) this._tab = "today";
+    this.shadowRoot.querySelector(".tabs").innerHTML = [["today", "Today"], ["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
+      .filter(([k]) => this._visible(k))
+      .map(([k, e]) => `<button data-tab="${k}" class="${k === this._tab ? "active" : ""}">${t(e)}</button>`).join("");
+  }
+
+  _applyTracking(track, cfg = this._cfg) {
+    if (!track) return;
+    cfg.track = track;
+    if (cfg === this._cfg) this._showTracking();
+  }
+
+  // Brings the screen in line with what the current baby tracks, if it changed
+  _showTracking() {
+    const was = this._shown;
+    if (!was || FEATURES.every(([k]) => was[k] === this._on(k))) return;
+    const tab = this._tab;
+    this._paintTabs();
+    if (this._tab === "settings") {
+      // Updated in place: the other settings may hold unsaved changes
+      const f = this.shadowRoot.getElementById("form-tracking");
+      if (f) FEATURES.forEach(([k]) => { if (f[k].checked === was[k]) f[k].checked = this._on(k); });
+      this._hideSettings();
+    } else if (tab !== this._tab || ["today", "feedings", "charts"].includes(this._tab)) {
+      this._paint();
+    }
+  }
+
+  // Settings of features that are not tracked (data-track lists the features an element belongs to)
+  _hideSettings() {
+    this.shadowRoot.querySelectorAll("#content [data-track]").forEach((el) => {
+      el.hidden = !el.dataset.track.split(" ").some((k) => this._on(k));
+    });
   }
 
   _measurementDraft(from, to) {
@@ -264,6 +316,7 @@ class BabyPanel extends HTMLElement {
     clearInterval(this._timer);
     if (this._unsub) { this._unsub(); this._unsub = null; }
     if (this._unsubUnit) { this._unsubUnit(); this._unsubUnit = null; }
+    if (this._unsubTrack) { this._unsubTrack(); this._unsubTrack = null; }
     if (this._conn && this._onReady) { this._conn.removeEventListener("ready", this._onReady); this._conn = null; }
   }
 
@@ -307,12 +360,10 @@ class BabyPanel extends HTMLElement {
       </div>
       ${this._babies.length > 1 ? `<div class="selector-baby" id="selector-baby">${this._babies.map((b) =>
         `<button data-baby="${b.entry_id}" class="${b.entry_id === this._cfg.entry_id ? "active" : ""}">${esc(b.name)}</button>`).join("")}</div>` : ""}
-      <nav class="tabs">
-        ${[["today", "Today"], ["feedings", "Feedings"], ["breast_milk", "Breast milk"], ["measurements", "Growth"], ["charts", "Charts"], ["settings", "Settings"]]
-          .map(([k, e]) => `<button data-tab="${k}" class="${k === this._tab ? "active" : ""}">${t(e)}</button>`).join("")}
-      </nav>
+      <nav class="tabs"></nav>
       <main id="content"></main>
       <div id="dialog"></div>`;
+    this._paintTabs();
     this._menu = document.createElement("ha-menu-button");
     this._menu.hass = this._hass; this._menu.narrow = this._narrow;
     this.shadowRoot.getElementById("menu").appendChild(this._menu);
@@ -341,6 +392,12 @@ class BabyPanel extends HTMLElement {
         if (cfg) this._applyGrowthUnit(ev.data.growth_unit, cfg);
       }, "baby_tracker_growth_unit_changed");
     } catch (e) { this._unsubUnit = null; /* not allowed for this user: the panel asks the backend periodically and on tab changes */ }
+    try {
+      this._unsubTrack = await this._hass.connection.subscribeEvents((ev) => {
+        const cfg = this._babies.find((b) => b.entry_id === ev.data.baby);
+        if (cfg) this._applyTracking(ev.data.track, cfg);
+      }, "baby_tracker_tracking_changed");
+    } catch (e) { this._unsubTrack = null; /* same fallback as the growth unit */ }
     // Events missed while the connection was down are not replayed: ask the backend again whenever it reconnects
     try {
       this._conn = this._hass.connection;
@@ -363,6 +420,11 @@ class BabyPanel extends HTMLElement {
 
   // ---------- Today ----------
   _htmlToday() {
+    const nothing = FEATURES.some(([k]) => this._on(k)) ? "" : `<section class="card">
+        <p class="empty">${t("Nothing is being tracked. Choose what to track in Settings.")}</p>
+        <button class="secondary" id="to-settings">${t("Open Settings")}</button>
+      </section>`;
+    if (!this._on("feedings")) return `${nothing}<section class="kpis" id="kpis"></section>`;
     return `
       <section class="hero" id="hero"></section>
       <section class="card" id="bottle"></section>
@@ -397,7 +459,7 @@ class BabyPanel extends HTMLElement {
       <div class="row-title"><h2>${t("Current bottle")} ${b ? `<span class="badge ${b.type || "formula"}">${TYPES[b.type] || TYPES.formula}</span>` : ""}</h2></div>
       <div class="new">
         <button class="secondary small" id="new-bottle">＋ ${TYPES.formula} ${amount(ozDefault, 1)}</button>
-        <button class="secondary small" id="new-breast_milk" ${stashN ? "" : "disabled"}>＋ ${TYPES.breast_milk}${stashN ? ` ${t("({n} in stash)", { n: stashN })}` : ` ${t("(no stash)")}`}</button>
+        ${this._on("breast_milk") ? `<button class="secondary small" id="new-breast_milk" ${stashN ? "" : "disabled"}>＋ ${TYPES.breast_milk}${stashN ? ` ${t("({n} in stash)", { n: stashN })}` : ` ${t("(no stash)")}`}</button>` : ""}
       </div>
       ${b ? `
         <div class="progress large-p"><div style="width:${Math.min(100, b.consumed / b.oz * 100)}%"></div></div>
@@ -435,7 +497,8 @@ class BabyPanel extends HTMLElement {
       if (oz < b.consumed) { this._notice(t("It cannot be less than what was already drunk ({c})", { c: amount(b.consumed, 2) })); return; }
       await this._action(() => this._service("correct_bottle", { id: b.id, oz }, true), t("This bottle is now {c}", { c: amount(oz, 2) }));
     };
-    el.querySelector("#new-breast_milk").onclick = () => this._useStash(null);
+    const milk = el.querySelector("#new-breast_milk");
+    if (milk) milk.onclick = () => this._useStash(null);
     el.querySelectorAll("[data-resume]").forEach((x) => x.onclick = async () => {
       await this._action(() => this._service("resume_bottle", { id: Number(x.dataset.resume) }, true), t("Back to that bottle"));
     });
@@ -479,10 +542,16 @@ class BabyPanel extends HTMLElement {
     this._paintHero();
     this._paintBottle();
     const k = this.shadowRoot.getElementById("kpis"); if (!k) return;
+    k.innerHTML = `${this._on("feedings") ? this._htmlFeedingKpis() : ""}
+      <div class="kpi"><div class="label">${t("Age")}</div><div class="num sm">${ageText(this._val("age"))}</div></div>
+      ${this._on("growth") ? `<div class="kpi"><div class="label">${t("Weight · Length")}</div><div class="num sm">${num(this._growth("weight"), 2)} ${G().w} · ${num(this._growth("height"), 1)} ${G().l}</div></div>` : ""}`;
+  }
+
+  _htmlFeedingKpis() {
     const ozToday = this._num("oz_today") ?? 0, goal = this._num("goal_oz_day");
     const progress = goal ? Math.min(100, Math.round(ozToday / goal * 100)) : 0;
     const pct = this._num("pct_finished"), rate = this._num("oz_per_hour");
-    k.innerHTML = `
+    return `
       ${this._htmlGoalToday(ozToday) || `<div class="kpi complete">
         <div class="label">${t("Today: {a} of {b} · {c} feedings · {d} bottles", { a: amountN(ozToday, 1), b: amount(goal, 1), c: this._val("feedings_today") ?? 0, d: this._val("bottles_today") ?? 0 })}</div>
         <div class="progress"><div style="width:${progress}%"></div></div>
@@ -495,9 +564,7 @@ class BabyPanel extends HTMLElement {
       <div class="kpi"><div class="label">${t("Feeds every (48 h)")}</div><div class="num sm">${hoursText(this._num("interval"))}</div>
         <div class="sub">${t("{n} feedings/day (7 d)", { n: num(this._num("feedings_per_day"), 1) })}</div></div>
       <div class="kpi"><div class="label">${t("Bottles finished (7 d)")}</div><div class="num">${pct === null ? "—" : `${pct}<small>%</small>`}</div>
-        <div class="sub">${t("wasted")} ${amount(this._num("wasted_7d"), 1)}</div></div>
-      <div class="kpi"><div class="label">${t("Age")}</div><div class="num sm">${ageText(this._val("age"))}</div></div>
-      <div class="kpi"><div class="label">${t("Weight · Length")}</div><div class="num sm">${num(this._growth("weight"), 2)} ${G().w} · ${num(this._growth("height"), 1)} ${G().l}</div></div>`;
+        <div class="sub">${t("wasted")} ${amount(this._num("wasted_7d"), 1)}</div></div>`;
   }
 
   // Progress of the day against two goals: minimum and ideal (the smaller and larger of the pediatrician's and the weight-based one)
@@ -617,7 +684,10 @@ class BabyPanel extends HTMLElement {
 
   _bindToday() {
     const r = this.shadowRoot;
-    r.getElementById("save-new").addEventListener("click", async () => {
+    const settings = r.getElementById("to-settings");
+    if (settings) settings.onclick = () => r.querySelector('.tabs button[data-tab="settings"]').click();
+    const save = r.getElementById("save-new");
+    if (save) save.addEventListener("click", async () => {
       const f = r.getElementById("form-new");
       let data = this._readForm(f, true);
       if (!data) return;
@@ -657,7 +727,7 @@ class BabyPanel extends HTMLElement {
     try {
       const range = { since: `${dateISO(since)} 00:00:00`, until: `${dateISO(until)} 00:00:00` };
       feedings = (await this._service("list_feedings", range, true)).feedings;
-      diapers = (await this._service("list_diapers", range, true)).diapers;
+      if (this._on("diapers")) diapers = (await this._service("list_diapers", range, true)).diapers;
       bottles = (await this._service("list_bottles",
         { since: `${dateISO(addDays(since, -1))} 00:00:00`, until: range.until }, true)).bottles;
     } catch (e) { this._notice(`${t("Error loading")}: ${e.message}`); }
@@ -704,7 +774,7 @@ class BabyPanel extends HTMLElement {
           </div>`).join("") : `<p class="empty">${t("No feedings this day.")}</p>`}
         <button class="secondary" id="add">${t("+ Add feeding to this day")}</button>
       </section>
-      <section class="card">
+      ${this._on("diapers") ? `<section class="card">
         <div class="row-title"><h2>🧷 ${t("Diapers of the day")}</h2><span class="sub">${diapers.length} · 💧 ${diapers.filter((x) => x.type === "pee").length} · 💩 ${diapers.filter((x) => x.type === "poop").length} · ${t("both")} ${diapers.filter((x) => x.type === "both").length}</span></div>
         ${diapers.length ? `<ul class="list">${diapers.slice().reverse().map((x) => `
           <li data-diaper="${x.id}">
@@ -714,7 +784,7 @@ class BabyPanel extends HTMLElement {
             <span class="source">${esc(x.logged_by || "")}</span>
           </li>`).join("")}</ul>` : `<p class="empty">${t("No diapers this day.")}</p>`}
         <button class="secondary" id="add-diaper">${t("+ Add diaper to this day")}</button>
-      </section>`;
+      </section>` : ""}`;
     const $ = (id) => count.querySelector(`#${id}`);
     $("prev").onclick = () => { this._day = addDays(this._day, -1); this._loadFeedings(); };
     if (!isToday) {
@@ -736,7 +806,8 @@ class BabyPanel extends HTMLElement {
     count.querySelectorAll("li[data-diaper]").forEach((li) => {
       li.onclick = () => this._editDiaper(this._diapersDay.find((x) => x.id === Number(li.dataset.diaper)));
     });
-    $("add-diaper").onclick = () => {
+    const addDiaper = $("add-diaper");
+    if (addDiaper) addDiaper.onclick = () => {
       const base = isToday ? new Date() : new Date(this._day.getTime() + 12 * 3600 * 1000);
       this._editDiaper(null, base);
     };
@@ -849,35 +920,43 @@ class BabyPanel extends HTMLElement {
     const tv = (k) => (this._val(k) || "").slice(0, 5);
     return `
       <section class="card">
+        <h2>${t("What to track")}</h2>
+        <form class="form" id="form-tracking" onsubmit="return false">
+          ${FEATURES.map(([k, e]) => `<label class="check complete"><input type="checkbox" name="${k}"${this._on(k) ? " checked" : ""}> ${t(e)}</label>`).join("")}
+        </form>
+        <p class="help">${t("What is not tracked is hidden from this panel. Its records are kept.")}</p>
+        <button class="primary" id="save-tracking">${t("Save")}</button>
+      </section>
+      <section class="card" data-track="feedings breast_milk">
         <h2>${t("Bottle and pediatrician's advice")}</h2>
         <form class="form" id="form-settings" onsubmit="return false">
-          <label>${t("Bottle size")} <small>${t("(stored in oz)")}</small>
+          <label data-track="feedings">${t("Bottle size")} <small>${t("(stored in oz)")}</small>
             <input type="number" name="oz_per_bottle" step="0.5" min="0.5" max="10" inputmode="decimal" value="${v("oz_per_bottle")}">
             <span class="help">${t("Size of each new bottle.")}</span></label>
-          <label>${t("Started formula: limit (h)")}
+          <label data-track="feedings">${t("Started formula: limit (h)")}
             <input type="number" name="bottle_limit" step="0.25" min="0.5" max="4" inputmode="decimal" value="${v("bottle_limit")}">
             <span class="help">${t("After this, preparing a new one is suggested.")}</span></label>
-          <label>${t("Started breast milk: limit (h)")}
+          <label data-track="breast_milk">${t("Started breast milk: limit (h)")}
             <input type="number" name="breast_milk_limit" step="0.25" min="0.5" max="4" inputmode="decimal" value="${v("breast_milk_limit")}"></label>
-          <label>${t("Breast milk at room temp. (h)")}
+          <label data-track="breast_milk">${t("Breast milk at room temp. (h)")}
             <input type="number" name="room_expiry" step="0.5" min="0.5" max="8" inputmode="decimal" value="${v("room_expiry")}"></label>
-          <label>${t("Breast milk in the fridge (days)")}
+          <label data-track="breast_milk">${t("Breast milk in the fridge (days)")}
             <input type="number" name="fridge_expiry" step="0.5" min="0.5" max="8" inputmode="decimal" value="${v("fridge_expiry")}"></label>
-          <label>${t("Daily goal (oz)")}
+          <label data-track="feedings">${t("Daily goal (oz)")}
             <input type="number" name="daily_goal" step="0.5" min="4" max="50" inputmode="decimal" value="${v("daily_goal")}">
             <span class="help">${t("Total for the whole day, not per bottle.")}</span></label>
-          <label>${t("Every how many hours (daytime)")}
+          <label data-track="feedings">${t("Every how many hours (daytime)")}
             <input type="number" name="prescribed_interval" step="0.5" min="1" max="6" inputmode="decimal" value="${v("prescribed_interval")}"></label>
-          <label>${t("Bedtime (night starts)")}
+          <label data-track="feedings">${t("Bedtime (night starts)")}
             <input type="time" name="night_start" value="${tv("night_start")}"></label>
-          <label>${t("Wake-up (night ends)")}
+          <label data-track="feedings">${t("Wake-up (night ends)")}
             <input type="time" name="night_end" value="${tv("night_end")}">
             <span class="help">${t("No feedings are expected between bedtime and wake-up. Use the same time for both if the baby feeds around the clock.")}</span></label>
         </form>
-        <p class="sub" id="planned"></p>
+        <p class="sub" id="planned" data-track="feedings"></p>
         <button class="primary" id="save-settings">${t("Save settings")}</button>
       </section>
-      <section class="card">
+      <section class="card" data-track="growth">
         <h2>${t("Units")}</h2>
         <form class="form" id="form-units" onsubmit="return false">
           <label>${t("Growth units")}
@@ -889,10 +968,20 @@ class BabyPanel extends HTMLElement {
         </form>
         <button class="primary" id="save-units">${t("Save units")}</button>
       </section>
-      <section class="card"><h2>${t("What the last 7 days say")}</h2><div id="suggestion" class="sub"></div></section>`;
+      <section class="card" data-track="feedings"><h2>${t("What the last 7 days say")}</h2><div id="suggestion" class="sub"></div></section>`;
   }
 
   _bindSettings() {
+    this._hideSettings();
+    this.shadowRoot.getElementById("save-tracking").onclick = async () => {
+      const form = this.shadowRoot.getElementById("form-tracking");
+      const track = Object.fromEntries(FEATURES.map(([k]) => [k, form[k].checked]));
+      // The baby the save belongs to: the user may switch babies while the request is running
+      const cfg = this._cfg;
+      if (FEATURES.every(([k]) => track[k] === ((cfg.track || {})[k] !== false))) { this._notice(t("No changes")); return; }
+      const r = await this._action(() => this._service("set_tracking", track, true), t("Saved"));
+      this._applyTracking(r.track, cfg);
+    };
     const f = this.shadowRoot.getElementById("form-settings");
     const prev = () => {
       const g = parseFloat(f.daily_goal.value), i = parseFloat(f.prescribed_interval.value);
@@ -915,9 +1004,9 @@ class BabyPanel extends HTMLElement {
     this.shadowRoot.getElementById("save-settings").onclick = async () => {
       const changes = ["oz_per_bottle", "bottle_limit", "breast_milk_limit", "room_expiry", "fridge_expiry",
         "daily_goal", "prescribed_interval"]
-        .filter((k) => f[k].value !== "" && Number(f[k].value) !== this._num(k));
+        .filter((k) => !f[k].closest("[hidden]") && f[k].value !== "" && Number(f[k].value) !== this._num(k));
       const timeChanges = ["night_start", "night_end"]
-        .filter((k) => f[k].value !== "" && f[k].value !== (this._val(k) || "").slice(0, 5));
+        .filter((k) => !f[k].closest("[hidden]") && f[k].value !== "" && f[k].value !== (this._val(k) || "").slice(0, 5));
       if (!changes.length && !timeChanges.length) { this._notice(t("No changes")); return; }
       const missing = [...changes, ...timeChanges].filter((k) => !this._cfg.entities[k]);
       if (missing.length) { this._notice(t("Settings not available yet ({k}): restart Home Assistant (or reload the Baby Tracker integration) and refresh this page.", { k: missing.join(", ") })); return; }
@@ -1224,28 +1313,34 @@ class BabyPanel extends HTMLElement {
 
   // ---------- Charts ----------
   _htmlCharts() {
-    return `
-      <div class="segments">
-        ${[["day", "Day"], ["week", "Week"], ["month", "Month"]]
-          .map(([k, e]) => `<button data-p="${k}" class="${k === this._period ? "active" : ""}">${t(e)}</button>`).join("")}
-      </div>
-      <section class="card"><h2 id="t-oz"></h2><div id="g-oz"></div>
-        <div class="legend"><span class="c1"></span>${TYPES.formula} <span class="c4"></span>${TYPES.breast_milk} <span class="c3"></span>${t("Goal")}</div></section>
+    const feedings = this._on("feedings"), milk = this._on("breast_milk"), diapers = this._on("diapers");
+    const cards = `
+      ${feedings ? `<section class="card"><h2 id="t-oz"></h2><div id="g-oz"></div>
+        <div class="legend"><span class="c1"></span>${TYPES.formula} ${milk ? `<span class="c4"></span>${TYPES.breast_milk} ` : ""}<span class="c3"></span>${t("Goal")}</div></section>
       <section class="card"><h2 id="t-feedings"></h2><div id="g-feedings"></div></section>
       <section class="card"><h2 id="t-users"></h2><div id="g-users"></div><div class="legend" id="l-users"></div></section>
       <section class="card"><h2>${t("Average per feeding")}</h2><div id="g-ozFeeding"></div></section>
       <section class="card"><h2 id="t-bottle"></h2><div id="g-bottle"></div></section>
       <section class="card"><h2>${t("Bottles finished (%)")}</h2><div id="g-term"></div></section>
-      <section class="card"><h2 id="t-wasted"></h2><div id="g-wasted"></div><p class="sub" id="n-wasted"></p></section>
-      <section class="card"><h2 id="t-pump"></h2><div id="g-pump"></div></section>
-      <section class="card"><h2 id="t-pan"></h2><div id="g-pan"></div>
-        <div class="legend"><span class="c5"></span>${t("Pee")} <span class="c6"></span>${t("Poop")} <span class="c7"></span>${t("Both")}</div></section>
-      <section class="card"><h2>${t("When does baby eat? (average per hour, last 7 days)")}</h2><div id="g-hhmm-oz"></div></section>
-      <section class="card"><h2>${t("When are diapers changed? (average per hour, 7 days)")}</h2><div id="g-hhmm-pan"></div></section>`;
+      <section class="card"><h2 id="t-wasted"></h2><div id="g-wasted"></div><p class="sub" id="n-wasted"></p></section>` : ""}
+      ${milk ? `<section class="card"><h2 id="t-pump"></h2><div id="g-pump"></div></section>` : ""}
+      ${diapers ? `<section class="card"><h2 id="t-pan"></h2><div id="g-pan"></div>
+        <div class="legend"><span class="c5"></span>${t("Pee")} <span class="c6"></span>${t("Poop")} <span class="c7"></span>${t("Both")}</div></section>` : ""}
+      ${feedings ? `<section class="card"><h2>${t("When does baby eat? (average per hour, last 7 days)")}</h2><div id="g-hhmm-oz"></div></section>` : ""}
+      ${diapers ? `<section class="card"><h2>${t("When are diapers changed? (average per hour, 7 days)")}</h2><div id="g-hhmm-pan"></div></section>` : ""}`;
+    if (!feedings && !milk && !diapers) {
+      return `<section class="card"><p class="empty">${t("No charts for what is tracked. Choose what to track in Settings.")}</p></section>`;
+    }
+    return `
+      <div class="segments">
+        ${[["day", "Day"], ["week", "Week"], ["month", "Month"]]
+          .map(([k, e]) => `<button data-p="${k}" class="${k === this._period ? "active" : ""}">${t(e)}</button>`).join("")}
+      </div>${cards}`;
   }
 
   _bindCharts() {
-    this.shadowRoot.querySelector(".segments").addEventListener("click", (e) => {
+    const segments = this.shadowRoot.querySelector(".segments");
+    if (segments) segments.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-p]"); if (!b) return;
       this._period = b.dataset.p;
       this.shadowRoot.querySelectorAll(".segments button").forEach((x) => x.classList.toggle("active", x === b));
@@ -1286,13 +1381,18 @@ class BabyPanel extends HTMLElement {
     let feedings = [], bottles = [], pump = [], pans = [];
     try {
       const range = { since: `${dateISO(groups[0].a)} 00:00:00`, until: `${dateISO(addDays(today, 1))} 00:00:00` };
-      feedings = (await this._service("list_feedings", range, true)).feedings;
-      bottles = (await this._service("list_bottles", range, true)).bottles;
-      pump = (await this._service("list_pumpings", range, true)).pumpings;
-      pans = (await this._service("list_diapers", range, true)).diapers;
+      if (this._on("feedings")) {
+        feedings = (await this._service("list_feedings", range, true)).feedings;
+        bottles = (await this._service("list_bottles", range, true)).bottles;
+      }
+      if (this._on("breast_milk")) pump = (await this._service("list_pumpings", range, true)).pumpings;
+      if (this._on("diapers")) pans = (await this._service("list_diapers", range, true)).diapers;
     } catch (e) { this._notice(`${t("Error")}: ${e.message}`); }
     const birth = startOfDay(new Date(this._cfg.birth + "T00:00"));
-    const first = feedings.length ? startOfDay(new Date(feedings[0].ended_at)) : today;
+    // First record of whatever is tracked: averages do not count the days before it
+    const starts = [feedings[0], pans[0], pump[0]].filter(Boolean).map((x) => new Date(x.ended_at));
+    const first = feedings.length ? startOfDay(new Date(feedings[0].ended_at))
+      : starts.length ? startOfDay(new Date(Math.min(...starts))) : today;
     const sinceData = first > birth ? first : birth;
     const tomorrow = addDays(today, 1);
     const agg = groups.map((g) => {
@@ -1324,14 +1424,15 @@ class BabyPanel extends HTMLElement {
     const labels = agg.map((x) => x.et);
     const suf = p === "day" ? t("per day") : t("average per day");
     const r = this.shadowRoot, color = "var(--primary-color)";
+    const put = (id, value, prop = "innerHTML") => { const el = r.getElementById(id); if (el) el[prop] = value; };
     const IN_OZ = ["exact", "estimated", "ozFeeding", "wasted", "pumped"];
     const series = (key, name, c, op) => ({ name, values: agg.map((x) => (IN_OZ.includes(key) ? toUnit(x[key]) : x[key])), color: c, opacity: op });
-    r.getElementById("t-oz").textContent = `${isMl() ? "ml" : t("Amount")} ${suf}`;
-    r.getElementById("g-oz").innerHTML = bars({ labels, unit: U(), ...this._metasChart(groups, goal),
-      series: [series("exact", TYPES.formula, color), series("estimated", TYPES.breast_milk, "var(--breast_milk-color, #e91e63)")] });
-    r.getElementById("t-feedings").textContent = `${t("Feedings")} ${suf}`;
-    r.getElementById("g-feedings").innerHTML = bars({ labels, unit: t("feedings"), goal: feedingsGoal,
-      series: [series("feedings", t("feedings"), "var(--accent-color, #ff9800)")] });
+    put("t-oz", `${isMl() ? "ml" : t("Amount")} ${suf}`, "textContent");
+    put("g-oz", bars({ labels, unit: U(), ...this._metasChart(groups, goal),
+      series: [series("exact", TYPES.formula, color), series("estimated", TYPES.breast_milk, "var(--breast_milk-color, #e91e63)")] }));
+    put("t-feedings", `${t("Feedings")} ${suf}`, "textContent");
+    put("g-feedings", bars({ labels, unit: t("feedings"), goal: feedingsGoal,
+      series: [series("feedings", t("feedings"), "var(--accent-color, #ff9800)")] }));
     // Feedings per user: raw counts (not averaged), one stacked series per person
     const unknown = t("Unknown");
     const byUser = new Map();
@@ -1348,27 +1449,27 @@ class BabyPanel extends HTMLElement {
     const users = [...byUser].sort((a, b) => total(b[1]) - total(a[1])).map(([name, values]) =>
       ({ name, values, color: name === unknown ? "var(--secondary-text-color)" : palette[next++ % palette.length] }));
     const per = { day: t("per day"), week: t("per week"), month: t("per month") }[p];
-    r.getElementById("t-users").textContent = `${t("Feedings by user")} ${per}`;
-    r.getElementById("g-users").innerHTML = users.length ? bars({ labels, unit: t("feedings"), height: 160, series: users })
-      : `<p class="empty">${t("No feedings in this period.")}</p>`;
-    r.getElementById("l-users").innerHTML = users.map((u) =>
-      `<span style="background:${u.color}"></span>${esc(u.name)} (${total(u.values)})`).join(" ");
-    r.getElementById("g-ozFeeding").innerHTML = bars({ labels, unit: U(), goal: ozGoal ? toUnit(ozGoal) : null, height: 150,
-      series: [series("ozFeeding", t("per feeding"), "var(--success-color, #43a047)")] });
-    r.getElementById("t-bottle").textContent = `${t("Bottles")} ${suf}`;
-    r.getElementById("g-bottle").innerHTML = bars({ labels, unit: t("bottles"), height: 150,
-      series: [series("bottles", t("bottles"), "var(--info-color, #039be5)")] });
-    r.getElementById("g-term").innerHTML = bars({ labels, unit: "%", height: 150,
-      series: [series("pct", t("finished"), "var(--success-color, #43a047)")] });
-    r.getElementById("t-wasted").textContent = `${t("Formula wasted")} (${U()} ${suf})`;
-    r.getElementById("g-wasted").innerHTML = bars({ labels, unit: U(), height: 150,
-      series: [series("wasted", t("wasted"), "var(--warning-color, #ff9800)")] });
-    r.getElementById("t-pump").textContent = `${t("Pumped milk")} (${U()} ${suf})`;
-    r.getElementById("g-pump").innerHTML = bars({ labels, unit: U(), height: 150,
-      series: [series("pumped", t("pumped"), "var(--breast_milk-color, #e91e63)")] });
-    r.getElementById("t-pan").textContent = `${t("Diapers")} ${suf}`;
-    r.getElementById("g-pan").innerHTML = bars({ labels, unit: t("diapers"), height: 160,
-      series: [series("pee", t("pee"), "#29b6f6"), series("poop", t("poop"), "#8d6e63"), series("both", t("both"), "#ab47bc")] });
+    put("t-users", `${t("Feedings by user")} ${per}`, "textContent");
+    put("g-users", users.length ? bars({ labels, unit: t("feedings"), height: 160, series: users })
+      : `<p class="empty">${t("No feedings in this period.")}</p>`);
+    put("l-users", users.map((u) =>
+      `<span style="background:${u.color}"></span>${esc(u.name)} (${total(u.values)})`).join(" "));
+    put("g-ozFeeding", bars({ labels, unit: U(), goal: ozGoal ? toUnit(ozGoal) : null, height: 150,
+      series: [series("ozFeeding", t("per feeding"), "var(--success-color, #43a047)")] }));
+    put("t-bottle", `${t("Bottles")} ${suf}`, "textContent");
+    put("g-bottle", bars({ labels, unit: t("bottles"), height: 150,
+      series: [series("bottles", t("bottles"), "var(--info-color, #039be5)")] }));
+    put("g-term", bars({ labels, unit: "%", height: 150,
+      series: [series("pct", t("finished"), "var(--success-color, #43a047)")] }));
+    put("t-wasted", `${t("Formula wasted")} (${U()} ${suf})`, "textContent");
+    put("g-wasted", bars({ labels, unit: U(), height: 150,
+      series: [series("wasted", t("wasted"), "var(--warning-color, #ff9800)")] }));
+    put("t-pump", `${t("Pumped milk")} (${U()} ${suf})`, "textContent");
+    put("g-pump", bars({ labels, unit: U(), height: 150,
+      series: [series("pumped", t("pumped"), "var(--breast_milk-color, #e91e63)")] }));
+    put("t-pan", `${t("Diapers")} ${suf}`, "textContent");
+    put("g-pan", bars({ labels, unit: t("diapers"), height: 160,
+      series: [series("pee", t("pee"), "#29b6f6"), series("poop", t("poop"), "#8d6e63"), series("both", t("both"), "#ab47bc")] }));
     // Distribution by hour of day (last 7 complete days + today)
     const ago7 = addDays(today, -6);
     const t7 = feedings.filter((tm) => new Date(tm.ended_at) >= ago7), p7 = pans.filter((x) => new Date(x.ended_at) >= ago7);
@@ -1376,16 +1477,17 @@ class BabyPanel extends HTMLElement {
     const hours = [...Array(24).keys()];
     const perHour = (list, f) => hours.map((h) => list.filter((x) => new Date(x.ended_at).getHours() === h).reduce((s, x) => s + f(x), 0) / days7);
     const hourLabels = hours.map((h) => (h % 3 === 0 ? `${h % 12 || 12}${h < 12 ? "a" : "p"}` : ""));
-    r.getElementById("g-hhmm-oz").innerHTML = bars({ labels: hourLabels, unit: U(), height: 150,
-      series: [{ name: U(), values: perHour(t7, (tm) => toUnit(tm.oz_taken)), color: "var(--primary-color)" }] });
-    r.getElementById("g-hhmm-pan").innerHTML = bars({ labels: hourLabels, unit: t("diapers"), height: 140,
-      series: [{ name: t("diapers"), values: perHour(p7, () => 1), color: "#8d6e63" }] });
+    put("g-hhmm-oz", bars({ labels: hourLabels, unit: U(), height: 150,
+      series: [{ name: U(), values: perHour(t7, (tm) => toUnit(tm.oz_taken)), color: "var(--primary-color)" }] }));
+    put("g-hhmm-pan", bars({ labels: hourLabels, unit: t("diapers"), height: 140,
+      series: [{ name: t("diapers"), values: perHour(p7, () => 1), color: "#8d6e63" }] }));
     const totalWasted = bottles.reduce((s, b) => s + (b.wasted || 0), 0);
-    r.getElementById("n-wasted").textContent = t("Total in the period: {c} in {n} incomplete bottles.", { c: amount(totalWasted, 1), n: bottles.filter((b) => b.state === "incomplete").length });
+    put("n-wasted", t("Total in the period: {c} in {n} incomplete bottles.", { c: amount(totalWasted, 1), n: bottles.filter((b) => b.state === "incomplete").length }), "textContent");
   }
 }
 
 const STYLES = `
+[hidden] { display:none !important; }
 :host { display:block; min-height:100vh; background:var(--primary-background-color); color:var(--primary-text-color);
   font-family:var(--paper-font-body1_-_font-family, Roboto, sans-serif); }
 .bar { display:flex; align-items:center; height:56px; padding:0 8px; background:var(--app-header-background-color, var(--primary-color));

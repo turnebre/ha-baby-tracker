@@ -27,6 +27,7 @@ from .const import (
     CONF_SEX,
     CONF_TYPE_DEFAULT,
     CONF_GROWTH_UNIT,
+    TRACK_KEYS,
     CONF_UNIT,
     DOMAIN,
     GROWTH_UNIT_DEFAULT,
@@ -63,6 +64,10 @@ def _baby_schema(current: dict[str, Any]) -> dict:
         vol.Optional(CONF_POOP_CONSISTENCY, default=current.get(CONF_POOP_CONSISTENCY, POOP_CONSISTENCY_DEFAULT)): selector.SelectSelector(
             selector.SelectSelectorConfig(options=[c for c in POOP_CONSISTENCIES if c != "not_sure"], translation_key="poop_consistency")
         ),
+        **{
+            vol.Optional(key, default=current.get(key, True)): selector.BooleanSelector()
+            for key in TRACK_KEYS.values()
+        },
     }
 
 

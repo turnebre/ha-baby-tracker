@@ -26,6 +26,17 @@ UNITS = ["oz", "ml"]
 CONF_GROWTH_UNIT = "growth_unit"
 GROWTH_UNITS = ["imperial", "metric"]
 GROWTH_UNIT_DEFAULT = "imperial"
+# Which features the panel shows for a baby (UI only: entities, services and data are not affected)
+CONF_TRACK_FEEDINGS = "track_feedings"
+CONF_TRACK_BREAST_MILK = "track_breast_milk"
+CONF_TRACK_DIAPERS = "track_diapers"
+CONF_TRACK_GROWTH = "track_growth"
+TRACK_KEYS = {
+    "feedings": CONF_TRACK_FEEDINGS,
+    "breast_milk": CONF_TRACK_BREAST_MILK,
+    "diapers": CONF_TRACK_DIAPERS,
+    "growth": CONF_TRACK_GROWTH,
+}
 
 TYPES = ["formula", "breast_milk", "mixed"]
 CONFIDENCES = ["exact", "estimated", "inferred"]
@@ -66,3 +77,9 @@ POOP_CONSISTENCIES = ["watery", "seedy", "pasty", "hard", "not_sure"]
 EVENT_FEEDING = "baby_tracker_feeding_logged"
 EVENT_MEASUREMENT = "baby_tracker_measurement_logged"
 EVENT_GROWTH_UNIT = "baby_tracker_growth_unit_changed"
+EVENT_TRACKING = "baby_tracker_tracking_changed"
+
+
+def tracking(data) -> dict[str, bool]:
+    """What the panel shows for a baby; entries from before this setting track everything."""
+    return {name: data.get(key, True) for name, key in TRACK_KEYS.items()}

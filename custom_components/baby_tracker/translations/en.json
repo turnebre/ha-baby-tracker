@@ -13,9 +13,13 @@
           "poop_consistency_default": "Usual poop consistency (preselected)",
           "unit": "Unit",
           "growth_unit": "Growth units",
-          "import_db": "Import data from a previous install (optional)"
+          "import_db": "Import data from a previous install (optional)",
+          "track_feedings": "Track feedings",
+          "track_breast_milk": "Track breast milk",
+          "track_diapers": "Track diapers",
+          "track_growth": "Track growth"
         },
-        "description": "Your baby's details. You can change them later in “Configure”.",
+        "description": "Your baby's details. You can change them later in “Configure”. Features you don't track are hidden from the Baby Tracker panel. Their data is kept.",
         "data_description": {
           "import_db": "Pick a bebe*.db file from your config folder to copy its history into this baby. The original file is not modified."
         }
@@ -905,6 +909,32 @@
           "description": "Only if you have several babies: which one it applies to (default: the only one)."
         }
       }
+    },
+    "set_tracking": {
+      "name": "Set what to track",
+      "description": "Chooses which features the panel shows. Data, entities and actions are not affected. Only the fields given change.",
+      "fields": {
+        "feedings": {
+          "name": "Feedings",
+          "description": "Show feedings and bottles."
+        },
+        "breast_milk": {
+          "name": "Breast milk",
+          "description": "Show breast milk, pumping and the stash."
+        },
+        "diapers": {
+          "name": "Diapers",
+          "description": "Show diapers."
+        },
+        "growth": {
+          "name": "Growth",
+          "description": "Show growth measurements."
+        },
+        "baby": {
+          "name": "Baby",
+          "description": "Only if you have several babies: which one it applies to (default: the only one)."
+        }
+      }
     }
   },
   "title": "Baby Tracker",
@@ -919,9 +949,13 @@
           "poop_color_default": "Usual poop color (preselected)",
           "poop_consistency_default": "Usual poop consistency (preselected)",
           "unit": "Unit",
-          "growth_unit": "Growth units"
+          "growth_unit": "Growth units",
+          "track_feedings": "Track feedings",
+          "track_breast_milk": "Track breast milk",
+          "track_diapers": "Track diapers",
+          "track_growth": "Track growth"
         },
-        "description": "Change the usual poop when feeding or age changes."
+        "description": "Change the usual poop when feeding or age changes. Features you don't track are hidden from the Baby Tracker panel. Their data is kept."
       }
     }
   },

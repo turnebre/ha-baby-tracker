@@ -209,6 +209,25 @@ set_growth_unit:
           options: [imperial, metric]
           translation_key: growth_unit
 
+set_tracking:
+  fields:
+    baby:
+      selector:
+        config_entry:
+          integration: baby_tracker
+    feedings:
+      selector:
+        boolean:
+    breast_milk:
+      selector:
+        boolean:
+    diapers:
+      selector:
+        boolean:
+    growth:
+      selector:
+        boolean:
+
 list_feedings:
   fields:
     baby:
